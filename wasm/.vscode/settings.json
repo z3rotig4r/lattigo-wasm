@@ -1,0 +1,24 @@
+{
+    "go.toolsEnvVars": {
+        "GOOS": "js",
+        "GOARCH": "wasm"
+    },
+    "go.buildTags": "js,wasm",
+    "go.buildFlags": [
+        "-tags=js,wasm"
+    ],
+    "gopls": {
+        "env": {
+            "GOOS": "js",
+            "GOARCH": "wasm"
+        },
+        "build.env": {
+            "GOOS": "js",
+            "GOARCH": "wasm"
+        },
+        "build.buildFlags": ["-tags=js,wasm"]
+    },
+    "files.associations": {
+        "*.go": "go"
+    }
+}

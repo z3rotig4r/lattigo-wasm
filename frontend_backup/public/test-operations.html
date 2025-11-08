@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lattigo FHE Operations & Performance Test</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            border-bottom: 3px solid #4CAF50;
+            padding-bottom: 10px;
+        }
+        h2 {
+            color: #555;
+            margin-top: 25px;
+            border-left: 4px solid #2196F3;
+            padding-left: 10px;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f9f9f9;
+            border-radius: 8px;
+            border: 1px solid #e0e0e0;
+        }
+        button {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+            margin: 5px;
+            font-weight: 500;
+            transition: all 0.3s;
+        }
+        button:hover {
+            background: #45a049;
+            transform: translateY(-1px);
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+        }
+        button.secondary {
+            background: #2196F3;
+        }
+        button.secondary:hover {
+            background: #0b7dda;
+        }
+        button.warning {
+            background: #FF9800;
+        }
+        button.warning:hover {
+            background: #F57C00;
+        }
+        input[type="number"] {
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            width: 150px;
+            margin: 5px;
+            font-size: 14px;
+        }
+        .output {
+            background: #e8f5e9;
+            padding: 15px;
+            border-radius: 4px;
+            margin-top: 15px;
+            font-family: 'Courier New', monospace;
+            font-size: 13px;
+            white-space: pre-wrap;
+            word-break: break-all;
+            max-height: 400px;
+            overflow-y: auto;
+            border: 1px solid #c8e6c9;
+        }
+        .error {
+            background: #ffebee;
+            color: #c62828;
+            border-color: #ef9a9a;
+        }
+        .status {
+            padding: 12px;
+            border-radius: 4px;
+            margin: 15px 0;
+            font-weight: 500;
+        }
+        .status.loading {
+            background: #fff3e0;
+            color: #e65100;
+            border: 1px solid #ffe0b2;
+        }
+        .status.ready {
+            background: #e8f5e9;
+            color: #2e7d32;
+            border: 1px solid #c8e6c9;
+        }
+        .perf-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 15px;
+            background: white;
+        }
+        .perf-table th,
+        .perf-table td {
+            padding: 12px;
+            text-align: left;
+            border: 1px solid #ddd;
+        }
+        .perf-table th {
+            background: #2196F3;
+            color: white;
+            font-weight: 600;
+        }
+        .perf-table tr:nth-child(even) {
+            background: #f5f5f5;
+        }
+        .perf-table tr:hover {
+            background: #e3f2fd;
+        }
+        .time-good {
+            color: #4CAF50;
+            font-weight: bold;
+        }
+        .time-medium {
+            color: #FF9800;
+            font-weight: bold;
+        }
+        .time-slow {
+            color: #f44336;
+            font-weight: bold;
+        }
+        .grid-2 {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin: 10px 0;
+        }
+        .info-box {
+            background: #e3f2fd;
+            padding: 15px;
+            border-radius: 5px;
+            border-left: 4px solid #2196F3;
+            margin: 10px 0;
+        }
+        .info-box h3 {
+            margin: 0 0 10px 0;
+            color: #1976D2;
+        }
+        .progress {
+            width: 100%;
+            height: 20px;
+            background: #e0e0e0;
+            border-radius: 10px;
+            overflow: hidden;
+            margin: 10px 0;
+        }
+        .progress-bar {
+            height: 100%;
+            background: linear-gradient(90deg, #4CAF50, #8BC34A);
+            width: 0%;
+            transition: width 0.3s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-size: 12px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🧮 Lattigo FHE Operations & Performance Test</h1>
+        
+        <div id="status" class="status loading">
+            ⏳ Wasm 모듈 로딩 중...
+        </div>
+
+        <!-- 초기화 섹션 -->
+        <div class="section">
+            <h2>1️⃣ 초기화 (Setup)</h2>
+            <button id="setupBtn" disabled>🚀 모든 키 생성 & 초기 암호문 생성</button>
+            <div id="setupOutput" class="output" style="display:none;"></div>
+        </div>
+
+        <!-- 연산 테스트 섹션 -->
+        <div class="section">
+            <h2>2️⃣ FHE 연산 테스트</h2>
+            <div class="info-box">
+                <h3>📝 테스트할 연산:</h3>
+                <ul style="margin: 5px 0;">
+                    <li><strong>덧셈:</strong> Enc(a) + Enc(b) = Enc(a+b)</li>
+                    <li><strong>곱셈:</strong> Enc(a) × Enc(b) = Enc(a×b) (Relinearization 포함)</li>
+                    <li><strong>회전:</strong> Rotate(Enc([a₀, a₁, ...])) → Enc([aₖ, aₖ₊₁, ...])</li>
+                    <li><strong>켤레:</strong> Conjugate(Enc(a+bi)) → Enc(a-bi)</li>
+                </ul>
+            </div>
+            
+            <div class="grid-2">
+                <div>
+                    <label>값 1: <input type="number" id="val1Input" value="10.5"></label>
+                </div>
+                <div>
+                    <label>값 2: <input type="number" id="val2Input" value="3.2"></label>
+                </div>
+            </div>
+            
+            <button id="testAddBtn" disabled class="secondary">➕ 덧셈 테스트</button>
+            <button id="testMulBtn" disabled class="secondary">✖️ 곱셈 테스트</button>
+            <button id="testRotBtn" disabled class="secondary">↻ 회전 테스트 (1칸)</button>
+            <button id="testConjBtn" disabled class="secondary">🔀 켤레 테스트</button>
+            <div id="opsOutput" class="output" style="display:none;"></div>
+        </div>
+
+        <!-- 성능 벤치마크 섹션 -->
+        <div class="section">
+            <h2>3️⃣ 성능 벤치마크 (Performance Benchmark)</h2>
+            <div class="info-box">
+                <h3>⏱️ 각 연산의 실행 시간을 측정합니다</h3>
+                <p style="margin: 5px 0;">반복 횟수를 설정하여 평균 성능을 측정할 수 있습니다.</p>
+            </div>
+            
+            <label>반복 횟수: <input type="number" id="iterInput" value="5" min="1" max="20"></label>
+            <br><br>
+            <button id="benchmarkBtn" disabled class="warning">📊 전체 벤치마크 실행</button>
+            <button id="benchAddBtn" disabled>➕ 덧셈만</button>
+            <button id="benchMulBtn" disabled>✖️ 곱셈만</button>
+            <button id="benchRotBtn" disabled>↻ 회전만</button>
+            <button id="benchConjBtn" disabled>🔀 켤레만</button>
+            
+            <div id="benchProgress" style="display:none;">
+                <div class="progress">
+                    <div class="progress-bar" id="progressBar">0%</div>
+                </div>
+            </div>
+            
+            <div id="benchOutput" style="display:none; margin-top: 15px;">
+                <table class="perf-table">
+                    <thead>
+                        <tr>
+                            <th>연산</th>
+                            <th>반복 횟수</th>
+                            <th>총 시간</th>
+                            <th>평균 시간</th>
+                            <th>최소 시간</th>
+                            <th>최대 시간</th>
+                        </tr>
+                    </thead>
+                    <tbody id="perfTableBody">
+                        <!-- 동적 생성 -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- 종합 결과 -->
+        <div class="section" id="summarySection" style="display:none;">
+            <h2>4️⃣ 종합 결과 요약</h2>
+            <div id="summaryOutput" class="output"></div>
+        </div>
+    </div>
+
+    <script src="wasm_exec.js"></script>
+    <script>
+        let keys = null;
+        let allKeys = null;
+        let ct1 = null;
+        let ct2 = null;
+        let perfResults = [];
+
+        // Wasm 모듈 로드
+        async function loadWasm() {
+            const go = new Go();
+            const result = await WebAssembly.instantiateStreaming(
+                fetch("main.wasm"),
+                go.importObject
+            );
+            go.run(result.instance);
+            
+            document.getElementById('setupBtn').disabled = false;
+            
+            const status = document.getElementById('status');
+            status.className = 'status ready';
+            status.textContent = '✅ Wasm 모듈 로드 완료! Setup 버튼을 클릭하세요.';
+        }
+
+        function formatTime(ms) {
+            if (ms < 1) return `${(ms * 1000).toFixed(2)} μs`;
+            if (ms < 1000) return `${ms.toFixed(2)} ms`;
+            return `${(ms / 1000).toFixed(2)} s`;
+        }
+
+        function getTimeClass(ms) {
+            if (ms < 100) return 'time-good';
+            if (ms < 1000) return 'time-medium';
+            return 'time-slow';
+        }
+
+        // Setup
+        document.getElementById('setupBtn').addEventListener('click', async () => {
+            const output = document.getElementById('setupOutput');
+            output.style.display = 'block';
+            output.className = 'output';
+            output.textContent = '⏳ 키 생성 중... (시간이 걸릴 수 있습니다)\n';
+            
+            try {
+                const startTime = performance.now();
+                
+                // 모든 키 생성
+                allKeys = await fheGenAllKeys();
+                const keyGenTime = performance.now() - startTime;
+                
+                output.textContent += `✅ 키 생성 완료 (${formatTime(keyGenTime)})\n\n`;
+                output.textContent += `🔐 Secret Key: ${(allKeys.secretKey.length / 1024).toFixed(2)} KB\n`;
+                output.textContent += `🔓 Public Key: ${(allKeys.publicKey.length / 1024).toFixed(2)} KB\n`;
+                output.textContent += `🔗 Relinearization Key: ${(allKeys.relinearizationKey.length / 1024).toFixed(2)} KB\n`;
+                const gksSize = allKeys.galoisKeys.reduce((sum, gk) => sum + gk.length, 0);
+                output.textContent += `🔄 Galois Keys: ${(gksSize / 1024).toFixed(2)} KB (${allKeys.galoisKeys.length}개)\n\n`;
+                
+                // 초기 암호문 생성
+                output.textContent += '⏳ 초기 암호문 생성 중...\n';
+                const val1 = parseFloat(document.getElementById('val1Input').value);
+                const val2 = parseFloat(document.getElementById('val2Input').value);
+                
+                const encStart = performance.now();
+                ct1 = await fheEncrypt(allKeys.publicKey, val1);
+                ct2 = await fheEncrypt(allKeys.publicKey, val2);
+                const encTime = performance.now() - encStart;
+                
+                output.textContent += `✅ 암호화 완료 (${formatTime(encTime)})\n`;
+                output.textContent += `   Enc(${val1}): ${(ct1.length / 1024).toFixed(2)} KB\n`;
+                output.textContent += `   Enc(${val2}): ${(ct2.length / 1024).toFixed(2)} KB\n\n`;
+                
+                output.textContent += '✅ Setup 완료! 연산 테스트를 시작할 수 있습니다.\n';
+                
+                // 버튼 활성화
+                document.getElementById('testAddBtn').disabled = false;
+                document.getElementById('testMulBtn').disabled = false;
+                document.getElementById('testRotBtn').disabled = false;
+                document.getElementById('testConjBtn').disabled = false;
+                document.getElementById('benchmarkBtn').disabled = false;
+                document.getElementById('benchAddBtn').disabled = false;
+                document.getElementById('benchMulBtn').disabled = false;
+                document.getElementById('benchRotBtn').disabled = false;
+                document.getElementById('benchConjBtn').disabled = false;
+                
+            } catch (error) {
+                output.className = 'output error';
+                output.textContent = `❌ 오류: ${error.message}`;
+            }
+        });
+
+        // 덧셈 테스트
+        document.getElementById('testAddBtn').addEventListener('click', async () => {
+            await testOperation('add');
+        });
+
+        // 곱셈 테스트
+        document.getElementById('testMulBtn').addEventListener('click', async () => {
+            await testOperation('mul');
+        });
+
+        // 회전 테스트
+        document.getElementById('testRotBtn').addEventListener('click', async () => {
+            await testOperation('rotate');
+        });
+
+        // 켤레 테스트
+        document.getElementById('testConjBtn').addEventListener('click', async () => {
+            await testOperation('conjugate');
+        });
+
+        async function testOperation(opType) {
+            const output = document.getElementById('opsOutput');
+            output.style.display = 'block';
+            output.className = 'output';
+            
+            const val1 = parseFloat(document.getElementById('val1Input').value);
+            const val2 = parseFloat(document.getElementById('val2Input').value);
+            
+            try {
+                let result, opTime, expected, opName;
+                const startTime = performance.now();
+                
+                switch(opType) {
+                    case 'add':
+                        opName = '덧셈';
+                        result = await fheAdd(ct1, ct2);
+                        expected = val1 + val2;
+                        break;
+                    case 'mul':
+                        opName = '곱셈';
+                        result = await fheMul(ct1, ct2, allKeys.relinearizationKey);
+                        expected = val1 * val2;
+                        break;
+                    case 'rotate':
+                        opName = '회전 (1칸)';
+                        // 회전용 키 찾기 (첫 번째 Galois Key 사용)
+                        result = await fheRotate(ct1, 1, allKeys.galoisKeys[0]);
+                        expected = val1; // 단일 값이므로 회전해도 같음
+                        break;
+                    case 'conjugate':
+                        opName = '켤레';
+                        // Conjugation Key는 Galois Keys의 마지막
+                        const conjKey = allKeys.galoisKeys[allKeys.galoisKeys.length - 1];
+                        result = await fheConjugate(ct1, conjKey);
+                        expected = val1; // 실수이므로 켤레도 같음
+                        break;
+                }
+                
+                opTime = performance.now() - startTime;
+                
+                // 복호화
+                const decStart = performance.now();
+                const decrypted = await fheDecrypt(allKeys.secretKey, result);
+                const decTime = performance.now() - decStart;
+                
+                const error = Math.abs(decrypted - expected);
+                const relError = (error / Math.abs(expected)) * 100;
+                
+                output.textContent = `✅ ${opName} 연산 성공!\n\n`;
+                output.textContent += `⏱️ 연산 시간: ${formatTime(opTime)}\n`;
+                output.textContent += `⏱️ 복호화 시간: ${formatTime(decTime)}\n\n`;
+                output.textContent += `📊 결과:\n`;
+                output.textContent += `   예상 값: ${expected}\n`;
+                output.textContent += `   실제 값: ${decrypted}\n`;
+                output.textContent += `   절대 오차: ${error.toExponential(4)}\n`;
+                output.textContent += `   상대 오차: ${relError.toFixed(6)}%\n`;
+                
+            } catch (error) {
+                output.className = 'output error';
+                output.textContent = `❌ 오류: ${error.message}`;
+            }
+        }
+
+        // 벤치마크 실행
+        async function runBenchmark(opType, iterations) {
+            const times = [];
+            
+            for (let i = 0; i < iterations; i++) {
+                const startTime = performance.now();
+                
+                switch(opType) {
+                    case 'add':
+                        await fheAdd(ct1, ct2);
+                        break;
+                    case 'mul':
+                        await fheMul(ct1, ct2, allKeys.relinearizationKey);
+                        break;
+                    case 'rotate':
+                        await fheRotate(ct1, 1, allKeys.galoisKeys[0]);
+                        break;
+                    case 'conjugate':
+                        const conjKey = allKeys.galoisKeys[allKeys.galoisKeys.length - 1];
+                        await fheConjugate(ct1, conjKey);
+                        break;
+                }
+                
+                times.push(performance.now() - startTime);
+            }
+            
+            const total = times.reduce((sum, t) => sum + t, 0);
+            const avg = total / times.length;
+            const min = Math.min(...times);
+            const max = Math.max(...times);
+            
+            return { total, avg, min, max, times };
+        }
+
+        function updatePerfTable() {
+            const tbody = document.getElementById('perfTableBody');
+            tbody.innerHTML = '';
+            
+            perfResults.forEach(result => {
+                const row = tbody.insertRow();
+                row.innerHTML = `
+                    <td><strong>${result.name}</strong></td>
+                    <td>${result.iterations}</td>
+                    <td class="${getTimeClass(result.total)}">${formatTime(result.total)}</td>
+                    <td class="${getTimeClass(result.avg)}">${formatTime(result.avg)}</td>
+                    <td class="${getTimeClass(result.min)}">${formatTime(result.min)}</td>
+                    <td class="${getTimeClass(result.max)}">${formatTime(result.max)}</td>
+                `;
+            });
+            
+            document.getElementById('benchOutput').style.display = 'block';
+            updateSummary();
+        }
+
+        function updateProgress(current, total) {
+            const percent = (current / total) * 100;
+            const progressBar = document.getElementById('progressBar');
+            progressBar.style.width = percent + '%';
+            progressBar.textContent = Math.round(percent) + '%';
+        }
+
+        function updateSummary() {
+            const summary = document.getElementById('summaryOutput');
+            const section = document.getElementById('summarySection');
+            
+            if (perfResults.length === 0) {
+                section.style.display = 'none';
+                return;
+            }
+            
+            section.style.display = 'block';
+            let text = '📈 성능 분석 요약:\n\n';
+            
+            const fastest = perfResults.reduce((min, r) => r.avg < min.avg ? r : min);
+            const slowest = perfResults.reduce((max, r) => r.avg > max.avg ? r : max);
+            
+            text += `⚡ 가장 빠른 연산: ${fastest.name} (평균 ${formatTime(fastest.avg)})\n`;
+            text += `🐌 가장 느린 연산: ${slowest.name} (평균 ${formatTime(slowest.avg)})\n\n`;
+            
+            text += `📊 상대 속도:\n`;
+            perfResults.forEach(r => {
+                const ratio = (r.avg / fastest.avg).toFixed(2);
+                text += `   ${r.name}: ${ratio}x\n`;
+            });
+            
+            summary.textContent = text;
+        }
+
+        // 전체 벤치마크
+        document.getElementById('benchmarkBtn').addEventListener('click', async () => {
+            const iterations = parseInt(document.getElementById('iterInput').value);
+            perfResults = [];
+            
+            document.getElementById('benchProgress').style.display = 'block';
+            updateProgress(0, 4);
+            
+            const ops = [
+                { type: 'add', name: '➕ 덧셈' },
+                { type: 'mul', name: '✖️ 곱셈' },
+                { type: 'rotate', name: '↻ 회전' },
+                { type: 'conjugate', name: '🔀 켤레' }
+            ];
+            
+            for (let i = 0; i < ops.length; i++) {
+                const op = ops[i];
+                const result = await runBenchmark(op.type, iterations);
+                perfResults.push({
+                    name: op.name,
+                    iterations: iterations,
+                    ...result
+                });
+                updateProgress(i + 1, 4);
+                updatePerfTable();
+            }
+            
+            setTimeout(() => {
+                document.getElementById('benchProgress').style.display = 'none';
+            }, 1000);
+        });
+
+        // 개별 벤치마크
+        document.getElementById('benchAddBtn').addEventListener('click', async () => {
+            await runSingleBenchmark('add', '➕ 덧셈');
+        });
+
+        document.getElementById('benchMulBtn').addEventListener('click', async () => {
+            await runSingleBenchmark('mul', '✖️ 곱셈');
+        });
+
+        document.getElementById('benchRotBtn').addEventListener('click', async () => {
+            await runSingleBenchmark('rotate', '↻ 회전');
+        });
+
+        document.getElementById('benchConjBtn').addEventListener('click', async () => {
+            await runSingleBenchmark('conjugate', '🔀 켤레');
+        });
+
+        async function runSingleBenchmark(opType, opName) {
+            const iterations = parseInt(document.getElementById('iterInput').value);
+            
+            document.getElementById('benchProgress').style.display = 'block';
+            updateProgress(0, 1);
+            
+            const result = await runBenchmark(opType, iterations);
+            
+            // 기존 결과 업데이트 또는 추가
+            const existingIndex = perfResults.findIndex(r => r.name === opName);
+            const newResult = {
+                name: opName,
+                iterations: iterations,
+                ...result
+            };
+            
+            if (existingIndex >= 0) {
+                perfResults[existingIndex] = newResult;
+            } else {
+                perfResults.push(newResult);
+            }
+            
+            updateProgress(1, 1);
+            updatePerfTable();
+            
+            setTimeout(() => {
+                document.getElementById('benchProgress').style.display = 'none';
+            }, 500);
+        }
+
+        // Wasm 로드 시작
+        loadWasm().catch(error => {
+            const status = document.getElementById('status');
+            status.className = 'status error';
+            status.textContent = `❌ Wasm 로드 실패: ${error.message}`;
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lattigo Wasm Extended Keys Test</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            max-width: 1000px;
+            margin: 30px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            border-bottom: 3px solid #4CAF50;
+            padding-bottom: 10px;
+        }
+        h2 {
+            color: #555;
+            margin-top: 20px;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 15px;
+            background: #f9f9f9;
+            border-radius: 5px;
+        }
+        button {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+            margin: 5px;
+        }
+        button:hover {
+            background: #45a049;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        button.secondary {
+            background: #2196F3;
+        }
+        button.secondary:hover {
+            background: #0b7dda;
+        }
+        input {
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            width: 200px;
+            margin: 5px;
+        }
+        .output {
+            background: #e8f5e9;
+            padding: 10px;
+            border-radius: 4px;
+            margin-top: 10px;
+            font-family: monospace;
+            font-size: 12px;
+            white-space: pre-wrap;
+            word-break: break-all;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+        .error {
+            background: #ffebee;
+            color: #c62828;
+        }
+        .status {
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        .status.loading {
+            background: #fff3e0;
+            color: #e65100;
+        }
+        .status.ready {
+            background: #e8f5e9;
+            color: #2e7d32;
+        }
+        .key-info {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-top: 10px;
+        }
+        .key-card {
+            background: white;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+        }
+        .key-card h3 {
+            margin: 0 0 10px 0;
+            font-size: 14px;
+            color: #666;
+        }
+        .key-size {
+            font-size: 16px;
+            font-weight: bold;
+            color: #4CAF50;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔐 Lattigo Wasm Extended Keys Test</h1>
+        
+        <div id="status" class="status loading">
+            ⏳ Wasm 모듈 로딩 중...
+        </div>
+
+        <div class="section">
+            <h2>1. 기본 키 생성 (SK + PK)</h2>
+            <button id="keygenBtn" disabled>🔑 키 생성</button>
+            <div id="keygenOutput" class="output" style="display:none;"></div>
+        </div>
+
+        <div class="section">
+            <h2>2. 모든 키 생성 (SK + PK + RLK + Galois Keys)</h2>
+            <button id="genAllKeysBtn" disabled class="secondary">🎯 모든 키 한번에 생성</button>
+            <div id="genAllKeysOutput" class="output" style="display:none;"></div>
+        </div>
+
+        <div class="section">
+            <h2>3. 개별 평가 키 생성</h2>
+            <button id="genRlkBtn" disabled>🔗 Relinearization Key</button>
+            <button id="genGaloisBtn" disabled>🔄 Galois Keys (회전)</button>
+            <button id="genConjBtn" disabled>🔀 Conjugation Key</button>
+            <div id="evalKeysOutput" class="output" style="display:none;"></div>
+        </div>
+
+        <div class="section">
+            <h2>4. 사용자 지정 회전 키</h2>
+            <input type="text" id="rotationsInput" placeholder="예: 1,2,4,8" value="1,2,4">
+            <button id="genRotKeysBtn" disabled>↻ 회전 키 생성</button>
+            <div id="rotKeysOutput" class="output" style="display:none;"></div>
+        </div>
+
+        <div class="section">
+            <h2>5. 키 크기 요약</h2>
+            <div id="keySummary" class="key-info" style="display:none;">
+                <!-- 동적으로 생성 -->
+            </div>
+        </div>
+    </div>
+
+    <script src="wasm_exec.js"></script>
+    <script>
+        let keys = null;
+        let allKeys = null;
+
+        // Wasm 모듈 로드
+        async function loadWasm() {
+            const go = new Go();
+            const result = await WebAssembly.instantiateStreaming(
+                fetch("main.wasm"),
+                go.importObject
+            );
+            go.run(result.instance);
+            
+            // 버튼 활성화
+            document.getElementById('keygenBtn').disabled = false;
+            document.getElementById('genAllKeysBtn').disabled = false;
+            
+            // 상태 업데이트
+            const status = document.getElementById('status');
+            status.className = 'status ready';
+            status.textContent = '✅ Wasm 모듈 로드 완료! 테스트를 시작하세요.';
+        }
+
+        function formatBytes(bytes) {
+            return `${bytes.toLocaleString()} bytes (${(bytes / 1024).toFixed(2)} KB)`;
+        }
+
+        function showKeySummary(keysObj) {
+            const summary = document.getElementById('keySummary');
+            summary.style.display = 'grid';
+            summary.innerHTML = '';
+
+            const keyTypes = [
+                { name: 'Secret Key', key: 'secretKey', icon: '🔐' },
+                { name: 'Public Key', key: 'publicKey', icon: '🔓' },
+                { name: 'Relinearization Key', key: 'relinearizationKey', icon: '🔗' },
+                { name: 'Galois Keys', key: 'galoisKeys', icon: '🔄' }
+            ];
+
+            keyTypes.forEach(({name, key, icon}) => {
+                if (keysObj[key]) {
+                    const card = document.createElement('div');
+                    card.className = 'key-card';
+                    
+                    let size = 0;
+                    if (Array.isArray(keysObj[key])) {
+                        size = keysObj[key].reduce((sum, k) => sum + k.length, 0);
+                    } else {
+                        size = keysObj[key].length;
+                    }
+                    
+                    card.innerHTML = `
+                        <h3>${icon} ${name}</h3>
+                        <div class="key-size">${formatBytes(size)}</div>
+                        ${Array.isArray(keysObj[key]) ? `<div style="font-size: 11px; color: #999;">키 개수: ${keysObj[key].length}</div>` : ''}
+                    `;
+                    summary.appendChild(card);
+                }
+            });
+
+            // 총 크기 계산
+            let totalSize = 0;
+            Object.values(keysObj).forEach(v => {
+                if (Array.isArray(v)) {
+                    totalSize += v.reduce((sum, k) => sum + k.length, 0);
+                } else if (v && v.length) {
+                    totalSize += v.length;
+                }
+            });
+
+            const totalCard = document.createElement('div');
+            totalCard.className = 'key-card';
+            totalCard.style.gridColumn = 'span 2';
+            totalCard.style.background = '#e3f2fd';
+            totalCard.innerHTML = `
+                <h3>📊 전체 키 크기</h3>
+                <div class="key-size" style="color: #2196F3;">${formatBytes(totalSize)}</div>
+            `;
+            summary.appendChild(totalCard);
+        }
+
+        // 기본 키 생성
+        document.getElementById('keygenBtn').addEventListener('click', async () => {
+            const output = document.getElementById('keygenOutput');
+            output.style.display = 'block';
+            output.className = 'output';
+            output.textContent = '키 생성 중...';
+            
+            try {
+                keys = await fheKeygen();
+                output.textContent = `✅ 키 생성 완료!\n\n` +
+                    `Secret Key: ${formatBytes(keys.secretKey.length)}\n` +
+                    `Public Key: ${formatBytes(keys.publicKey.length)}\n\n` +
+                    `총 크기: ${formatBytes(keys.secretKey.length + keys.publicKey.length)}`;
+                
+                // 평가 키 생성 버튼 활성화
+                document.getElementById('genRlkBtn').disabled = false;
+                document.getElementById('genGaloisBtn').disabled = false;
+                document.getElementById('genConjBtn').disabled = false;
+                document.getElementById('genRotKeysBtn').disabled = false;
+            } catch (error) {
+                output.className = 'output error';
+                output.textContent = `❌ 오류: ${error.message}`;
+            }
+        });
+
+        // 모든 키 생성
+        document.getElementById('genAllKeysBtn').addEventListener('click', async () => {
+            const output = document.getElementById('genAllKeysOutput');
+            output.style.display = 'block';
+            output.className = 'output';
+            output.textContent = '모든 키 생성 중... (시간이 걸릴 수 있습니다)\n';
+            
+            try {
+                const startTime = performance.now();
+                allKeys = await fheGenAllKeys();
+                const endTime = performance.now();
+                
+                const gksCount = allKeys.galoisKeys.length;
+                const gksSize = allKeys.galoisKeys.reduce((sum, gk) => sum + gk.length, 0);
+                
+                output.textContent = `✅ 모든 키 생성 완료! (${((endTime - startTime) / 1000).toFixed(2)}초)\n\n` +
+                    `Secret Key: ${formatBytes(allKeys.secretKey.length)}\n` +
+                    `Public Key: ${formatBytes(allKeys.publicKey.length)}\n` +
+                    `Relinearization Key: ${formatBytes(allKeys.relinearizationKey.length)}\n` +
+                    `Galois Keys: ${formatBytes(gksSize)} (${gksCount}개)\n\n` +
+                    `총 크기: ${formatBytes(
+                        allKeys.secretKey.length + 
+                        allKeys.publicKey.length + 
+                        allKeys.relinearizationKey.length + 
+                        gksSize
+                    )}`;
+                
+                showKeySummary(allKeys);
+            } catch (error) {
+                output.className = 'output error';
+                output.textContent = `❌ 오류: ${error.message}`;
+            }
+        });
+
+        // Relinearization Key 생성
+        document.getElementById('genRlkBtn').addEventListener('click', async () => {
+            const output = document.getElementById('evalKeysOutput');
+            output.style.display = 'block';
+            output.className = 'output';
+            
+            if (!keys) {
+                output.className = 'output error';
+                output.textContent = '❌ 먼저 기본 키를 생성하세요!';
+                return;
+            }
+            
+            output.textContent = 'Relinearization Key 생성 중...';
+            
+            try {
+                const rlk = await fheGenRelinearizationKey(keys.secretKey);
+                output.textContent = `✅ Relinearization Key 생성 완료!\n\n` +
+                    `크기: ${formatBytes(rlk.length)}`;
+            } catch (error) {
+                output.className = 'output error';
+                output.textContent = `❌ 오류: ${error.message}`;
+            }
+        });
+
+        // Galois Keys 생성
+        document.getElementById('genGaloisBtn').addEventListener('click', async () => {
+            const output = document.getElementById('evalKeysOutput');
+            output.style.display = 'block';
+            output.className = 'output';
+            
+            if (!keys) {
+                output.className = 'output error';
+                output.textContent = '❌ 먼저 기본 키를 생성하세요!';
+                return;
+            }
+            
+            output.textContent = 'Galois Keys 생성 중... (시간이 걸릴 수 있습니다)';
+            
+            try {
+                const gks = await fheGenGaloisKeys(keys.secretKey);
+                const totalSize = gks.reduce((sum, gk) => sum + gk.length, 0);
+                
+                output.textContent = `✅ Galois Keys 생성 완료!\n\n` +
+                    `키 개수: ${gks.length}개\n` +
+                    `총 크기: ${formatBytes(totalSize)}\n` +
+                    `평균 크기: ${formatBytes(Math.floor(totalSize / gks.length))}`;
+            } catch (error) {
+                output.className = 'output error';
+                output.textContent = `❌ 오류: ${error.message}`;
+            }
+        });
+
+        // Conjugation Key 생성
+        document.getElementById('genConjBtn').addEventListener('click', async () => {
+            const output = document.getElementById('evalKeysOutput');
+            output.style.display = 'block';
+            output.className = 'output';
+            
+            if (!keys) {
+                output.className = 'output error';
+                output.textContent = '❌ 먼저 기본 키를 생성하세요!';
+                return;
+            }
+            
+            output.textContent = 'Conjugation Key 생성 중...';
+            
+            try {
+                const conjKey = await fheGenConjugationKey(keys.secretKey);
+                output.textContent = `✅ Conjugation Key 생성 완료!\n\n` +
+                    `크기: ${formatBytes(conjKey.length)}`;
+            } catch (error) {
+                output.className = 'output error';
+                output.textContent = `❌ 오류: ${error.message}`;
+            }
+        });
+
+        // 회전 키 생성
+        document.getElementById('genRotKeysBtn').addEventListener('click', async () => {
+            const output = document.getElementById('rotKeysOutput');
+            output.style.display = 'block';
+            output.className = 'output';
+            
+            if (!keys) {
+                output.className = 'output error';
+                output.textContent = '❌ 먼저 기본 키를 생성하세요!';
+                return;
+            }
+            
+            const rotationsStr = document.getElementById('rotationsInput').value;
+            const rotations = rotationsStr.split(',').map(s => parseInt(s.trim())).filter(n => !isNaN(n));
+            
+            if (rotations.length === 0) {
+                output.className = 'output error';
+                output.textContent = '❌ 유효한 회전 인덱스를 입력하세요!';
+                return;
+            }
+            
+            output.textContent = `회전 키 생성 중: [${rotations.join(', ')}]...`;
+            
+            try {
+                const rotKeys = await fheGenRotationKeys(keys.secretKey, rotations);
+                const totalSize = rotKeys.reduce((sum, rk) => sum + rk.length, 0);
+                
+                output.textContent = `✅ 회전 키 생성 완료!\n\n` +
+                    `회전: [${rotations.join(', ')}]\n` +
+                    `키 개수: ${rotKeys.length}개\n` +
+                    `총 크기: ${formatBytes(totalSize)}\n` +
+                    `평균 크기: ${formatBytes(Math.floor(totalSize / rotKeys.length))}`;
+            } catch (error) {
+                output.className = 'output error';
+                output.textContent = `❌ 오류: ${error.message}`;
+            }
+        });
+
+        // Wasm 로드 시작
+        loadWasm().catch(error => {
+            const status = document.getElementById('status');
+            status.className = 'status error';
+            status.textContent = `❌ Wasm 로드 실패: ${error.message}`;
+        });
+    </script>
+</body>
+</html>

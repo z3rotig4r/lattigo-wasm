@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lattigo Wasm Test</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            border-bottom: 3px solid #4CAF50;
+            padding-bottom: 10px;
+        }
+        .section {
+            margin: 20px 0;
+            padding: 15px;
+            background: #f9f9f9;
+            border-radius: 5px;
+        }
+        button {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+            margin: 5px;
+        }
+        button:hover {
+            background: #45a049;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        input {
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            width: 200px;
+        }
+        .output {
+            background: #e8f5e9;
+            padding: 10px;
+            border-radius: 4px;
+            margin-top: 10px;
+            font-family: monospace;
+            white-space: pre-wrap;
+            word-break: break-all;
+        }
+        .error {
+            background: #ffebee;
+            color: #c62828;
+        }
+        .status {
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        .status.loading {
+            background: #fff3e0;
+            color: #e65100;
+        }
+        .status.ready {
+            background: #e8f5e9;
+            color: #2e7d32;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔐 Lattigo Wasm FHE Test</h1>
+        
+        <div id="status" class="status loading">
+            ⏳ Wasm 모듈 로딩 중...
+        </div>
+
+        <div class="section">
+            <h2>1. 키 생성 (KeyGen)</h2>
+            <button id="keygenBtn" disabled>🔑 키 생성</button>
+            <div id="keygenOutput" class="output" style="display:none;"></div>
+        </div>
+
+        <div class="section">
+            <h2>2. 암호화 (Encrypt)</h2>
+            <input type="number" id="plaintextInput" placeholder="숫자 입력 (예: 7500)" value="7500">
+            <button id="encryptBtn" disabled>🔒 암호화</button>
+            <div id="encryptOutput" class="output" style="display:none;"></div>
+        </div>
+
+        <div class="section">
+            <h2>3. 복호화 (Decrypt)</h2>
+            <button id="decryptBtn" disabled>🔓 복호화</button>
+            <div id="decryptOutput" class="output" style="display:none;"></div>
+        </div>
+
+        <div class="section">
+            <h2>4. 파라미터 정보</h2>
+            <button id="paramsBtn" disabled>ℹ️ 파라미터 조회</button>
+            <div id="paramsOutput" class="output" style="display:none;"></div>
+        </div>
+
+        <div class="section">
+            <h2>5. E2E 테스트</h2>
+            <button id="e2eBtn" disabled>🚀 전체 플로우 테스트</button>
+            <div id="e2eOutput" class="output" style="display:none;"></div>
+        </div>
+    </div>
+
+    <script src="wasm_exec.js"></script>
+    <script>
+        let keys = null;
+        let ciphertext = null;
+
+        // Wasm 모듈 로드
+        async function loadWasm() {
+            const go = new Go();
+            const result = await WebAssembly.instantiateStreaming(
+                fetch("main.wasm"),
+                go.importObject
+            );
+            go.run(result.instance);
+            
+            // 버튼 활성화
+            document.getElementById('keygenBtn').disabled = false;
+            document.getElementById('paramsBtn').disabled = false;
+            document.getElementById('e2eBtn').disabled = false;
+            
+            // 상태 업데이트
+            const status = document.getElementById('status');
+            status.className = 'status ready';
+            status.textContent = '✅ Wasm 모듈 로드 완료! 테스트를 시작하세요.';
+        }
+
+        // 키 생성
+        document.getElementById('keygenBtn').addEventListener('click', async () => {
+            const output = document.getElementById('keygenOutput');
+            output.style.display = 'block';
+            output.textContent = '키 생성 중...';
+            
+            try {
+                keys = await fheKeygen();
+                output.textContent = `✅ 키 생성 완료!\n\n` +
+                    `Secret Key 크기: ${keys.secretKey.length} bytes (${(keys.secretKey.length / 1024).toFixed(2)} KB)\n` +
+                    `Public Key 크기: ${keys.publicKey.length} bytes (${(keys.publicKey.length / 1024).toFixed(2)} KB)\n\n` +
+                    `Secret Key (처음 32 bytes): ${Array.from(keys.secretKey.slice(0, 32)).map(b => b.toString(16).padStart(2, '0')).join(' ')}...`;
+                
+                // 암호화 버튼 활성화
+                document.getElementById('encryptBtn').disabled = false;
+            } catch (error) {
+                output.className = 'output error';
+                output.textContent = `❌ 오류: ${error.message}`;
+            }
+        });
+
+        // 암호화
+        document.getElementById('encryptBtn').addEventListener('click', async () => {
+            const output = document.getElementById('encryptOutput');
+            output.style.display = 'block';
+            output.className = 'output';
+            
+            if (!keys) {
+                output.className = 'output error';
+                output.textContent = '❌ 먼저 키를 생성하세요!';
+                return;
+            }
+            
+            const plaintext = parseFloat(document.getElementById('plaintextInput').value);
+            output.textContent = `암호화 중: ${plaintext}...`;
+            
+            try {
+                ciphertext = await fheEncrypt(keys.publicKey, plaintext);
+                output.textContent = `✅ 암호화 완료!\n\n` +
+                    `평문: ${plaintext}\n` +
+                    `암호문 크기: ${ciphertext.length} bytes (${(ciphertext.length / 1024).toFixed(2)} KB)\n\n` +
+                    `암호문 (처음 32 bytes): ${Array.from(ciphertext.slice(0, 32)).map(b => b.toString(16).padStart(2, '0')).join(' ')}...`;
+                
+                // 복호화 버튼 활성화
+                document.getElementById('decryptBtn').disabled = false;
+            } catch (error) {
+                output.className = 'output error';
+                output.textContent = `❌ 오류: ${error.message}`;
+            }
+        });
+
+        // 복호화
+        document.getElementById('decryptBtn').addEventListener('click', async () => {
+            const output = document.getElementById('decryptOutput');
+            output.style.display = 'block';
+            output.className = 'output';
+            
+            if (!keys || !ciphertext) {
+                output.className = 'output error';
+                output.textContent = '❌ 먼저 키 생성과 암호화를 수행하세요!';
+                return;
+            }
+            
+            output.textContent = '복호화 중...';
+            
+            try {
+                const decrypted = await fheDecrypt(keys.secretKey, ciphertext);
+                const original = parseFloat(document.getElementById('plaintextInput').value);
+                const error = Math.abs(decrypted - original);
+                
+                output.textContent = `✅ 복호화 완료!\n\n` +
+                    `원본 평문: ${original}\n` +
+                    `복호화 결과: ${decrypted}\n` +
+                    `오차: ${error.toExponential(4)} (${(error/original*100).toFixed(6)}%)`;
+            } catch (error) {
+                output.className = 'output error';
+                output.textContent = `❌ 오류: ${error.message}`;
+            }
+        });
+
+        // 파라미터 조회
+        document.getElementById('paramsBtn').addEventListener('click', () => {
+            const output = document.getElementById('paramsOutput');
+            output.style.display = 'block';
+            
+            try {
+                const paramsJson = fheGetParamsInfo();
+                const params = JSON.parse(paramsJson);
+                output.textContent = `CKKS 파라미터:\n\n${JSON.stringify(params, null, 2)}`;
+            } catch (error) {
+                output.className = 'output error';
+                output.textContent = `❌ 오류: ${error.message}`;
+            }
+        });
+
+        // E2E 테스트
+        document.getElementById('e2eBtn').addEventListener('click', async () => {
+            const output = document.getElementById('e2eOutput');
+            output.style.display = 'block';
+            output.className = 'output';
+            output.textContent = '🚀 E2E 테스트 시작...\n\n';
+            
+            try {
+                // 1. 키 생성
+                output.textContent += '1️⃣ 키 생성 중...\n';
+                const testKeys = await fheKeygen();
+                output.textContent += `   ✅ 완료 (SK: ${testKeys.secretKey.length}B / ${(testKeys.secretKey.length / 1024).toFixed(2)}KB, PK: ${testKeys.publicKey.length}B / ${(testKeys.publicKey.length / 1024).toFixed(2)}KB)\n\n`;
+                
+                // 2. 암호화
+                const testValue = 12345.67;
+                output.textContent += `2️⃣ 암호화 중: ${testValue}...\n`;
+                const testCiphertext = await fheEncrypt(testKeys.publicKey, testValue);
+                output.textContent += `   ✅ 완료 (암호문: ${testCiphertext.length}B / ${(testCiphertext.length / 1024).toFixed(2)}KB)\n\n`;
+                
+                // 3. 복호화
+                output.textContent += '3️⃣ 복호화 중...\n';
+                const testDecrypted = await fheDecrypt(testKeys.secretKey, testCiphertext);
+                const testError = Math.abs(testDecrypted - testValue);
+                output.textContent += `   ✅ 완료 (결과: ${testDecrypted})\n\n`;
+                
+                // 4. 결과
+                output.textContent += '📊 결과 요약:\n';
+                output.textContent += `   원본: ${testValue}\n`;
+                output.textContent += `   복호화: ${testDecrypted}\n`;
+                output.textContent += `   오차: ${testError.toExponential(4)} (${(testError/testValue*100).toFixed(6)}%)\n\n`;
+                
+                if (testError / testValue < 0.001) {
+                    output.textContent += '✅ E2E 테스트 성공!';
+                } else {
+                    output.className = 'output error';
+                    output.textContent += '⚠️ 오차가 예상보다 큽니다.';
+                }
+            } catch (error) {
+                output.className = 'output error';
+                output.textContent += `\n❌ 오류: ${error.message}`;
+            }
+        });
+
+        // Wasm 로드 시작
+        loadWasm().catch(error => {
+            const status = document.getElementById('status');
+            status.className = 'status error';
+            status.textContent = `❌ Wasm 로드 실패: ${error.message}`;
+        });
+    </script>
+</body>
+</html>
